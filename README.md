@@ -33,7 +33,7 @@ Adding dependency:
 <dependency>
     <groupId>org.densy.scriptify.declaration</groupId>
     <artifactId>generator</artifactId>
-    <version>1.0.1-SNAPSHOT</version>
+    <version>1.1.0-SNAPSHOT</version>
 </dependency>
 ```
 
@@ -48,5 +48,5 @@ maven {
 
 Adding dependency:
 ```groovy
-implementation "org.densy.scriptify.declaration:generator:1.0.1-SNAPSHOT"
+implementation "org.densy.scriptify.declaration:generator:1.1.0-SNAPSHOT"
 ```
