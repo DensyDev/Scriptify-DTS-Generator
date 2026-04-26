@@ -1,37 +1,43 @@
 package org.densy.scriptify.declaration;
 
 import org.densy.scriptify.api.script.Script;
-import org.densy.scriptify.api.script.constant.ScriptConstant;
-import org.densy.scriptify.api.script.constant.ScriptConstantManager;
-import org.densy.scriptify.api.script.function.ScriptFunctionManager;
-import org.densy.scriptify.api.script.function.definition.ScriptFunctionDefinition;
-import org.densy.scriptify.api.script.function.definition.ScriptFunctionExecutor;
-import org.densy.scriptify.declaration.util.JavaToTypeScriptConverter;
+import org.densy.scriptify.api.script.module.ScriptInternalModule;
+import org.densy.scriptify.api.script.module.ScriptModule;
+import org.densy.scriptify.api.script.module.ScriptModuleManager;
+import org.densy.scriptify.api.script.module.export.ScriptExport;
+import org.densy.scriptify.api.script.module.export.ScriptValueExport;
+import org.densy.scriptify.declaration.util.ClassHierarchyCollector;
+import org.densy.scriptify.declaration.writer.ScriptTsExportDeclarationWriter;
+import org.densy.scriptify.declaration.writer.ScriptTsModuleDeclarationWriter;
 
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.ArrayList;
-import java.util.List;
+import java.nio.file.*;
+import java.util.*;
 
-/**
- * Generator for Scriptify functions declarations.
- */
 public class ScriptTsDeclarationGenerator {
 
     private final Script<?> script;
+    private final DeclarationGeneratorOptions options;
+    private final ScriptTsModuleDeclarationWriter moduleWriter;
+    private final ScriptTsClassDeclarationGenerator classGenerator;
+    private final ClassHierarchyCollector hierarchyCollector;
 
     public ScriptTsDeclarationGenerator(Script<?> script) {
-        this.script = script;
+        this(script, DeclarationGeneratorOptions.builder().build());
     }
 
-    /**
-     * Returns the main header of the declaration.
-     *
-     * @return String header
-     */
+    public ScriptTsDeclarationGenerator(Script<?> script, DeclarationGeneratorOptions options) {
+        this.script = script;
+        this.options = options;
+        this.classGenerator = new ScriptTsClassDeclarationGenerator();
+        ScriptTsExportDeclarationWriter exportWriter =
+                new ScriptTsExportDeclarationWriter(script, classGenerator);
+        this.moduleWriter = new ScriptTsModuleDeclarationWriter(exportWriter);
+        this.hierarchyCollector = new ClassHierarchyCollector(options, script);
+    }
+
     protected String getHeader() {
         try (InputStream is = getClass().getClassLoader().getResourceAsStream("header.txt")) {
             if (is == null) {
@@ -43,73 +49,80 @@ public class ScriptTsDeclarationGenerator {
         }
     }
 
-
-    /**
-     * Generates a declaration of constants and functions.
-     *
-     * @return Generated declaration
-     */
     public String generate() {
-        StringBuilder sb = new StringBuilder(this.getHeader());
+        StringBuilder builder = new StringBuilder(getHeader());
+        ScriptModuleManager moduleManager = script.getModuleManager();
 
-        // Generate constant declarations
-        ScriptConstantManager constantManager = script.getConstantManager();
-        if (constantManager != null) {
-            for (ScriptConstant constant : constantManager.getConstants().values()) {
-                Object value = constant.getValue();
-                sb.append("declare const ")
-                        .append(constant.getName())
-                        .append(": ")
-                        .append(JavaToTypeScriptConverter.convert(value != null ? value.getClass() : null))
-                        .append(";\n\n");
+        // collect all modules to process
+        List<ScriptInternalModule> allModules = new ArrayList<>();
+        allModules.add(moduleManager.getGlobalModule());
+        for (ScriptModule module : moduleManager.getModules().values()) {
+            if (module instanceof ScriptInternalModule im) allModules.add(im);
+        }
+
+        Map<Class<?>, String> knownClasses = new LinkedHashMap<>();
+
+        Set<Class<?>> registered = collectRegisteredClasses(allModules);
+        for (Class<?> clazz : registered) {
+            knownClasses.put(clazz, clazz.getSimpleName());
+        }
+
+        if (options.isGenerateClassHierarchy()) {
+            Set<Class<?>> hierarchy = new LinkedHashSet<>();
+            for (ScriptInternalModule module : allModules) {
+                hierarchy.addAll(hierarchyCollector.collect(module, registered));
+            }
+            for (Class<?> clazz : hierarchy) {
+                knownClasses.put(clazz, clazz.getSimpleName());
+            }
+
+            classGenerator.setKnownClasses(knownClasses);
+            moduleWriter.getExportWriter().setHierarchyClasses(knownClasses);
+
+            if (!hierarchy.isEmpty()) {
+                builder.append("// --- Generated class hierarchy ---\n\n");
+                for (Class<?> clazz : hierarchy) {
+                    builder.append(classGenerator.generate(clazz, "", "declare ")).append("\n\n");
+                }
+            }
+        } else {
+            classGenerator.setKnownClasses(knownClasses);
+            moduleWriter.getExportWriter().setHierarchyClasses(knownClasses);
+        }
+
+        // generate global and internal modules
+        if (!moduleManager.getGlobalModule().getExports().isEmpty()) {
+            builder.append("// --- Generated global internal module ---\n\n");
+        }
+        moduleWriter.writeGlobal(builder, moduleManager.getGlobalModule());
+
+        for (ScriptModule module : moduleManager.getModules().values()) {
+            if (module instanceof ScriptInternalModule internalModule) {
+                builder.append("// --- Generated internal module \"")
+                        .append(internalModule.getName())
+                        .append("\" ---\n\n");
+                moduleWriter.writeNamed(builder, internalModule);
             }
         }
 
-        // Generate function declarations
-        ScriptFunctionManager functionManager = script.getFunctionManager();
-        if (functionManager != null) {
-            for (ScriptFunctionDefinition def : functionManager.getFunctions().values()) {
-                for (ScriptFunctionExecutor executor : def.getExecutors()) {
-                    sb.append("/**\n")
-                            .append(" * Script ").append(def.getFunction().getName()).append(" function").append("\n");
-                    for (var arg : executor.getArguments()) {
-                        sb.append(" * @param ").append(arg.getName())
-                                .append(" ").append(arg.isRequired() ? "(required)" : "(optional)")
-                                .append("\n");
-                    }
-                    sb.append(" */\n");
+        return builder.toString();
+    }
 
-                    sb.append("declare function ")
-                            .append(def.getFunction().getName())
-                            .append("(");
-
-                    List<String> params = new ArrayList<>();
-                    for (var arg : executor.getArguments()) {
-                        params.add(
-                                arg.getName() +
-                                        (arg.isRequired() ? "" : "?") +
-                                        ": " + JavaToTypeScriptConverter.convert(arg.getType())
-                        );
-                    }
-                    sb.append(String.join(", ", params))
-                            .append("): ")
-                            .append(JavaToTypeScriptConverter.convert(executor.getMethod().getReturnType()))
-                            .append(";\n\n");
+    private Set<Class<?>> collectRegisteredClasses(List<ScriptInternalModule> modules) {
+        Set<Class<?>> registered = new HashSet<>();
+        for (ScriptInternalModule module : modules) {
+            for (ScriptExport export : module.getExports()) {
+                if (export instanceof ScriptValueExport ve && ve.isClass()) {
+                    registered.add((Class<?>) ve.getValue());
                 }
             }
         }
-
-        return sb.toString();
+        return registered;
     }
 
-    /**
-     * Generates and saves the declaration as a file.
-     *
-     * @param path Save path
-     */
     public void save(Path path) {
         try {
-            Files.writeString(path, this.generate(), StandardCharsets.UTF_8);
+            Files.writeString(path, generate(), StandardCharsets.UTF_8);
         } catch (IOException e) {
             throw new RuntimeException(e);
         }
