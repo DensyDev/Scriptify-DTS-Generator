@@ -1,37 +1,31 @@
 package org.densy.scriptify.declaration;
 
 import org.densy.scriptify.api.script.Script;
-import org.densy.scriptify.api.script.constant.ScriptConstant;
-import org.densy.scriptify.api.script.constant.ScriptConstantManager;
-import org.densy.scriptify.api.script.function.ScriptFunctionManager;
-import org.densy.scriptify.api.script.function.definition.ScriptFunctionDefinition;
-import org.densy.scriptify.api.script.function.definition.ScriptFunctionExecutor;
-import org.densy.scriptify.declaration.util.JavaToTypeScriptConverter;
+import org.densy.scriptify.api.script.module.ScriptInternalModule;
+import org.densy.scriptify.api.script.module.ScriptModule;
+import org.densy.scriptify.api.script.module.ScriptModuleManager;
+import org.densy.scriptify.declaration.writer.ScriptTsExportDeclarationWriter;
+import org.densy.scriptify.declaration.writer.ScriptTsModuleDeclarationWriter;
 
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.ArrayList;
-import java.util.List;
 
-/**
- * Generator for Scriptify functions declarations.
- */
 public class ScriptTsDeclarationGenerator {
 
     private final Script<?> script;
+    private final ScriptTsModuleDeclarationWriter moduleWriter;
 
     public ScriptTsDeclarationGenerator(Script<?> script) {
         this.script = script;
+        ScriptTsClassDeclarationGenerator classGenerator = new ScriptTsClassDeclarationGenerator();
+        ScriptTsExportDeclarationWriter exportWriter = new ScriptTsExportDeclarationWriter(script, classGenerator);
+        this.moduleWriter = new ScriptTsModuleDeclarationWriter(exportWriter);
+
     }
 
-    /**
-     * Returns the main header of the declaration.
-     *
-     * @return String header
-     */
     protected String getHeader() {
         try (InputStream is = getClass().getClassLoader().getResourceAsStream("header.txt")) {
             if (is == null) {
@@ -43,73 +37,24 @@ public class ScriptTsDeclarationGenerator {
         }
     }
 
-
-    /**
-     * Generates a declaration of constants and functions.
-     *
-     * @return Generated declaration
-     */
     public String generate() {
-        StringBuilder sb = new StringBuilder(this.getHeader());
+        StringBuilder builder = new StringBuilder(getHeader());
+        ScriptModuleManager moduleManager = script.getModuleManager();
 
-        // Generate constant declarations
-        ScriptConstantManager constantManager = script.getConstantManager();
-        if (constantManager != null) {
-            for (ScriptConstant constant : constantManager.getConstants().values()) {
-                Object value = constant.getValue();
-                sb.append("declare const ")
-                        .append(constant.getName())
-                        .append(": ")
-                        .append(JavaToTypeScriptConverter.convert(value != null ? value.getClass() : null))
-                        .append(";\n\n");
+        moduleWriter.writeGlobal(builder, moduleManager.getGlobalModule());
+
+        for (ScriptModule module : moduleManager.getModules().values()) {
+            if (module instanceof ScriptInternalModule internalModule) {
+                moduleWriter.writeNamed(builder, internalModule);
             }
         }
 
-        // Generate function declarations
-        ScriptFunctionManager functionManager = script.getFunctionManager();
-        if (functionManager != null) {
-            for (ScriptFunctionDefinition def : functionManager.getFunctions().values()) {
-                for (ScriptFunctionExecutor executor : def.getExecutors()) {
-                    sb.append("/**\n")
-                            .append(" * Script ").append(def.getFunction().getName()).append(" function").append("\n");
-                    for (var arg : executor.getArguments()) {
-                        sb.append(" * @param ").append(arg.getName())
-                                .append(" ").append(arg.isRequired() ? "(required)" : "(optional)")
-                                .append("\n");
-                    }
-                    sb.append(" */\n");
-
-                    sb.append("declare function ")
-                            .append(def.getFunction().getName())
-                            .append("(");
-
-                    List<String> params = new ArrayList<>();
-                    for (var arg : executor.getArguments()) {
-                        params.add(
-                                arg.getName() +
-                                        (arg.isRequired() ? "" : "?") +
-                                        ": " + JavaToTypeScriptConverter.convert(arg.getType())
-                        );
-                    }
-                    sb.append(String.join(", ", params))
-                            .append("): ")
-                            .append(JavaToTypeScriptConverter.convert(executor.getMethod().getReturnType()))
-                            .append(";\n\n");
-                }
-            }
-        }
-
-        return sb.toString();
+        return builder.toString();
     }
 
-    /**
-     * Generates and saves the declaration as a file.
-     *
-     * @param path Save path
-     */
     public void save(Path path) {
         try {
-            Files.writeString(path, this.generate(), StandardCharsets.UTF_8);
+            Files.writeString(path, generate(), StandardCharsets.UTF_8);
         } catch (IOException e) {
             throw new RuntimeException(e);
         }
