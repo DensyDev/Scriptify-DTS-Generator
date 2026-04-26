@@ -1,5 +1,6 @@
 package org.densy.scriptify.declaration.writer;
 
+import lombok.Getter;
 import org.densy.scriptify.api.script.module.ScriptInternalModule;
 import org.densy.scriptify.api.script.module.export.ScriptExport;
 import org.densy.scriptify.api.script.module.export.ScriptValueExport;
@@ -7,6 +8,7 @@ import org.densy.scriptify.api.script.module.export.ScriptValueExport;
 import java.util.HashMap;
 import java.util.Map;
 
+@Getter
 public class ScriptTsModuleDeclarationWriter {
 
     private final ScriptTsExportDeclarationWriter exportWriter;

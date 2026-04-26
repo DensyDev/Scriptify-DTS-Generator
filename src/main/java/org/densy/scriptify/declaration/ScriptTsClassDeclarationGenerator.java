@@ -1,12 +1,30 @@
 package org.densy.scriptify.declaration;
 
+import lombok.Setter;
 import org.densy.scriptify.declaration.util.JavaToTypeScriptConverter;
 
 import java.lang.reflect.*;
-import java.util.ArrayList;
-import java.util.List;
+import java.util.*;
 
+@Setter
 public class ScriptTsClassDeclarationGenerator {
+
+    private Map<Class<?>, String> knownClasses = new HashMap<>();
+
+    private String resolveType(Type type) {
+        if (type instanceof Class<?> clazz) {
+            if (knownClasses.containsKey(clazz)) return knownClasses.get(clazz);
+        } else if (type instanceof ParameterizedType pt) {
+            if (pt.getRawType() instanceof Class<?> raw && knownClasses.containsKey(raw)) {
+                String rawName = knownClasses.get(raw);
+                String[] args = Arrays.stream(pt.getActualTypeArguments())
+                        .map(this::resolveType)
+                        .toArray(String[]::new);
+                return rawName + "<" + String.join(", ", args) + ">";
+            }
+        }
+        return JavaToTypeScriptConverter.convert(type);
+    }
 
     public String generate(Class<?> clazz, String indent, String prefix) {
         if (clazz.isEnum()) {
@@ -37,7 +55,7 @@ public class ScriptTsClassDeclarationGenerator {
             builder.append(indent).append("  ");
             if (Modifier.isFinal(field.getModifiers())) builder.append("readonly ");
             builder.append(field.getName()).append(": ")
-                    .append(JavaToTypeScriptConverter.convert(field.getGenericType()))
+                    .append(resolveType(field.getGenericType()))
                     .append(";\n");
         }
 
@@ -50,7 +68,7 @@ public class ScriptTsClassDeclarationGenerator {
                     .append(method.getName()).append("(")
                     .append(generateParams(method.getGenericParameterTypes(), method.getParameters()))
                     .append("): ")
-                    .append(JavaToTypeScriptConverter.convert(method.getGenericReturnType()))
+                    .append(resolveType(method.getGenericReturnType()))
                     .append(";\n");
         }
 
@@ -67,7 +85,7 @@ public class ScriptTsClassDeclarationGenerator {
         for (Field field : clazz.getFields()) {
             builder.append(indent).append("  readonly ")
                     .append(field.getName()).append(": ")
-                    .append(JavaToTypeScriptConverter.convert(field.getGenericType()))
+                    .append(resolveType(field.getGenericType()))
                     .append(";\n");
         }
 
@@ -79,7 +97,7 @@ public class ScriptTsClassDeclarationGenerator {
                     .append(method.getName()).append("(")
                     .append(generateParams(method.getGenericParameterTypes(), method.getParameters()))
                     .append("): ")
-                    .append(JavaToTypeScriptConverter.convert(method.getGenericReturnType()))
+                    .append(resolveType(method.getGenericReturnType()))
                     .append(";\n");
         }
 
@@ -109,7 +127,7 @@ public class ScriptTsClassDeclarationGenerator {
             String name = parameters[i].isNamePresent()
                     ? parameters[i].getName()
                     : "arg" + i;
-            params.add(name + ": " + JavaToTypeScriptConverter.convert(types[i]));
+            params.add(name + ": " + resolveType(types[i]));
         }
         return String.join(", ", params);
     }

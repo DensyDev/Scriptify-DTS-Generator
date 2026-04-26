@@ -39,7 +39,11 @@ public class ScriptTsProjectGenerator {
     private final ScriptTsDeclarationGenerator generator;
 
     public ScriptTsProjectGenerator(Script<?> script) {
-        this.generator = new ScriptTsDeclarationGenerator(script);
+        this(script, DeclarationGeneratorOptions.builder().build());
+    }
+
+    public ScriptTsProjectGenerator(Script<?> script, DeclarationGeneratorOptions options) {
+        this.generator = new ScriptTsDeclarationGenerator(script, options);
         this.script = script;
     }
 
@@ -95,7 +99,7 @@ public class ScriptTsProjectGenerator {
         StringBuilder builder = new StringBuilder();
 
         for (ScriptModule module : script.getModuleManager().getModules().values()) {
-            builder.append("import ")
+            builder.append("import * as ")
                     .append(TsImportUtil.cleanupImportName(module.getName()))
                     .append(" from \"")
                     .append(module.getName())

@@ -1,7 +1,16 @@
 package org.densy.scriptify.declaration.util;
 
+/**
+ * TypeScript import utility.
+ */
 public final class TsImportUtil {
 
+    /**
+     * Cleans up the import name so that it is suitable for a variable name.
+     *
+     * @param name raw import (module) name
+     * @return cleaned import name
+     */
     public static String cleanupImportName(String name) {
         if (name == null || name.isBlank()) {
             return "";

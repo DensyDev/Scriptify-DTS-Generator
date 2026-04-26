@@ -1,5 +1,6 @@
 package org.densy.scriptify.declaration.writer;
 
+import lombok.Setter;
 import org.densy.scriptify.api.script.Script;
 import org.densy.scriptify.api.script.function.definition.ScriptFunctionDefinition;
 import org.densy.scriptify.api.script.module.export.ScriptExport;
@@ -10,7 +11,9 @@ import org.densy.scriptify.core.script.module.export.ScriptFunctionExport;
 import org.densy.scriptify.declaration.ScriptTsClassDeclarationGenerator;
 import org.densy.scriptify.declaration.util.JavaToTypeScriptConverter;
 
+import java.lang.reflect.Type;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -18,10 +21,20 @@ public class ScriptTsExportDeclarationWriter {
 
     private final Script<?> script;
     private final ScriptTsClassDeclarationGenerator classGenerator;
+    @Setter
+    private Map<Class<?>, String> hierarchyClasses = new HashMap<>();
 
     public ScriptTsExportDeclarationWriter(Script<?> script, ScriptTsClassDeclarationGenerator classGenerator) {
         this.script = script;
         this.classGenerator = classGenerator;
+    }
+
+    private String resolveType(Type type, Map<Class<?>, String> moduleClasses) {
+        if (type instanceof Class<?> clazz) {
+            if (moduleClasses.containsKey(clazz)) return moduleClasses.get(clazz);
+            if (hierarchyClasses.containsKey(clazz)) return hierarchyClasses.get(clazz);
+        }
+        return JavaToTypeScriptConverter.convert(type);
     }
 
     public void write(
@@ -58,10 +71,7 @@ public class ScriptTsExportDeclarationWriter {
             builder.append(classGenerator.generate(clazz, indent, prefix)).append("\n");
         } else {
             String prefix = global ? "declare const " : "export const ";
-            Class<?> instanceClass = export.getValue().getClass();
-            String tsType = moduleClasses.containsKey(instanceClass)
-                    ? moduleClasses.get(instanceClass)
-                    : JavaToTypeScriptConverter.convert(instanceClass);
+            String tsType = resolveType(export.getValue().getClass(), moduleClasses);
             builder.append(indent).append(prefix)
                     .append(export.getName()).append(": ").append(tsType).append(";\n");
         }
@@ -86,15 +96,17 @@ public class ScriptTsExportDeclarationWriter {
 
             List<String> params = new ArrayList<>();
             for (var arg : executor.getArguments()) {
+                String tsType = resolveType(arg.getType(), Map.of());
                 params.add(arg.getName()
                         + (arg.isRequired() ? "" : "?")
-                        + ": " + JavaToTypeScriptConverter.convert(arg.getType()));
+                        + ": " + tsType);
             }
 
+            String returnType = resolveType(executor.getMethod().getGenericReturnType(), Map.of());
             builder.append(indent).append(prefix)
                     .append(definition.getFunction().getName()).append("(")
                     .append(String.join(", ", params)).append("): ")
-                    .append(JavaToTypeScriptConverter.convert(executor.getMethod().getReturnType()))
+                    .append(returnType)
                     .append(";\n");
         }
     }
