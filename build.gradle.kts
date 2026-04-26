@@ -21,8 +21,6 @@ repositories {
 dependencies {
     api("org.densy.scriptify:api:1.6.0-beta")
     api("org.densy.scriptify:core:1.6.0-beta")
-    api("org.densy.scriptify:script-js-graalvm:1.6.0-beta")
-    api("org.densy.scriptify:common:1.6.0-beta")
     compileOnlyApi("org.projectlombok:lombok:1.18.36")
     annotationProcessor("org.projectlombok:lombok:1.18.36")
 }
